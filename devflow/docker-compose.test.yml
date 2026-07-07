@@ -1,0 +1,25 @@
+version: "3.9"
+
+# Runs only the test suites — no live server needed
+# Usage: docker compose -f docker-compose.test.yml up --abort-on-container-exit
+
+services:
+  test-user-service:
+    build:
+      context: ./services/user-service
+      target: builder
+    command: >
+      sh -c "pip install -r requirements.txt -q &&
+             pytest tests/ -v --cov=app --cov-report=term-missing"
+    environment:
+      DATABASE_URL: sqlite://  # in-memory, no postgres needed
+
+  test-product-service:
+    build:
+      context: ./services/product-service
+      target: builder
+    command: >
+      sh -c "pip install -r requirements.txt -q &&
+             pytest tests/ -v --cov=app --cov-report=term-missing"
+    environment:
+      DATABASE_URL: sqlite://

@@ -1,0 +1,59 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: devflow-postgres
+    environment:
+      POSTGRES_DB: devflow
+      POSTGRES_USER: devflow
+      POSTGRES_PASSWORD: devflow_local
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  user-service:
+    build:
+      context: ./services/user-service
+      target: runner
+    container_name: devflow-user
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://devflow:devflow_local@postgres:5432/devflow
+      ENVIRONMENT: development
+      LOG_LEVEL: debug
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./services/user-service/app:/app/app   # hot-reload in dev
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  product-service:
+    build:
+      context: ./services/product-service
+      target: runner
+    container_name: devflow-product
+    ports:
+      - "8001:8001"
+    environment:
+      DATABASE_URL: postgresql://devflow:devflow_local@postgres:5432/devflow
+      ENVIRONMENT: development
+      LOG_LEVEL: debug
+      PORT: 8001
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./services/product-service/app:/app/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+
+volumes:
+  postgres_data:

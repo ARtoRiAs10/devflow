@@ -1,0 +1,125 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 0 * * *"   # nightly security scan
+
+env:
+  AWS_REGION: us-east-1
+  ECR_USER: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com/devflow-user
+  ECR_PRODUCT: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com/devflow-product
+
+jobs:
+  test:
+    name: Test & Lint
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [user-service, product-service]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          cd services/${{ matrix.service }}
+          pip install -r requirements.txt
+      - name: Run tests with coverage
+        run: |
+          cd services/${{ matrix.service }}
+          pytest tests/ -v --cov=app --cov-report=xml --cov-report=term
+      - name: Lint with flake8
+        run: |
+          pip install flake8 black
+          flake8 services/${{ matrix.service }}/app/ --max-line-length=88
+          black --check services/${{ matrix.service }}/app/
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.service }}
+          path: services/${{ matrix.service }}/coverage.xml
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bandit SAST (Python)
+        run: |
+          pip install bandit
+          bandit -r services/ -ll -x services/*/tests
+      - name: Trivy filesystem CVE scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: fs
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+  build-push:
+    name: Build & Push to ECR
+    runs-on: ubuntu-latest
+    needs: security-scan
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build and push user-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./services/user-service
+          push: true
+          tags: ${{ env.ECR_USER }}:${{ github.sha }},${{ env.ECR_USER }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build and push product-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./services/product-service
+          push: true
+          tags: ${{ env.ECR_PRODUCT }}:${{ github.sha }},${{ env.ECR_PRODUCT }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to ECS Fargate
+    runs-on: ubuntu-latest
+    needs: build-push
+    environment: production
+    steps:
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Force new ECS deployment (rolling update)
+        run: |
+          for svc in devflow-user-service devflow-product-service; do
+            aws ecs update-service \
+              --cluster devflow-cluster \
+              --service $svc \
+              --force-new-deployment
+          done
+      - name: Wait for services to stabilise
+        run: |
+          aws ecs wait services-stable \
+            --cluster devflow-cluster \
+            --services devflow-user-service devflow-product-service
+      - name: Notify on failure
+        if: failure()
+        run: echo "Deployment failed — circuit breaker will auto-rollback ECS tasks"
