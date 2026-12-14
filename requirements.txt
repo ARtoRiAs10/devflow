@@ -1,0 +1,4 @@
+# Streamlit Cloud playground only (devflow/streamlit_app.py).
+# The production frontend is Next.js in devflow/frontend (Vercel/Docker).
+streamlit>=1.51.0
+httpx>=0.29.0
