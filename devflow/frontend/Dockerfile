@@ -1,6 +1,6 @@
 # check=skip=JSONArgsRecommended
 # ── Stage 1: build the React app ─────────────────────────────────────────────
-FROM node:20-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
