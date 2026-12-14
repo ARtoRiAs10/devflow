@@ -70,8 +70,8 @@ Full method and caveats: [BENCHMARKS.md](BENCHMARKS.md) (raw data in
 
 | Metric | Before | After | Improvement |
 |---|---|---|---|
-| Backend tests (as CI runs them, no env) | **0 — collection ERROR** | **48 passed** | broken → green |
-| Frontend tests | 0 (no runner) | **7 passed** | new |
+| Backend tests (as CI runs them, no env) | **0 — collection ERROR** | **63 passed** | broken → green |
+| Frontend tests | 0 (no runner) | **9 passed** | new |
 | Coverage (user/product) | 91%/91% only with forced SQLite env | 91%/90% **with CI gate 85%** | enforced |
 | Frontend Docker build | **fails** (`npm ci`, no lockfile) | works | fixed |
 | `terraform validate` | **fails** (invalid HCL) | **valid** | fixed |
@@ -105,9 +105,14 @@ Full method and caveats: [BENCHMARKS.md](BENCHMARKS.md) (raw data in
 Full checklist: [docs/owasp-checklist.md](docs/owasp-checklist.md). Headlines:
 Secrets Manager-injected DB URL, OIDC deploys (no static AWS keys), private
 RDS/subnets, scan-on-push immutable ECR, pip-audit/bandit/Trivy gates.
-**Biggest open item (honest): there is no authentication yet** — the APIs are
-unauthenticated CRUD with user PII, so deploy only on trusted networks until
-auth lands. See [SECURITY.md](SECURITY.md).
+Authentication (added post-audit): register with a password → login at
+`POST /api/v1/auth/login` → 30-min JWT bearer token required on all CRUD
+endpoints (both services share `JWT_SECRET`); PBKDF2 password hashing,
+generic login errors, **rate limiting** (120/min/IP global, 10/min on
+login/register). Production refuses to start without a ≥32-char secret.
+Remaining honest gaps: tokens are stateless (no per-token revocation),
+no roles enforced yet, and passwords set via the UI only. See
+[SECURITY.md](SECURITY.md).
 
 ## Docs
 

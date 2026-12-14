@@ -5,11 +5,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from . import models
 from .database import engine, get_db, settings
+from .ratelimit import RateLimitMiddleware, limiter
 from .routes import router
 
 # ── Structured JSON logging (CloudWatch parses this automatically) ───────────
@@ -23,6 +26,8 @@ logger = logging.getLogger("product-service")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     logger.info("Product Service starting", extra={"env": settings.ENVIRONMENT})
+    if not settings.JWT_SECRET:
+        logger.warning("JWT_SECRET unset: authentication DISABLED (dev mode only)")
     if settings.CREATE_TABLES_ON_STARTUP:
         # Table creation used to run at import time, which crashed the whole
         # process (and test collection) whenever the DB was briefly
@@ -46,6 +51,10 @@ app = FastAPI(
     docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
     redoc_url=None,
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(RateLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

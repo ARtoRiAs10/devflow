@@ -7,6 +7,7 @@ in SQLAlchemy 2.x, which previously made the test suite import fail
 whenever DATABASE_URL pointed at SQLite.
 """
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
@@ -25,7 +26,17 @@ class Settings(BaseSettings):
     # Dev convenience only. In production, manage schema with Alembic
     # migrations instead (see AUDIT.md follow-ups) and set this to false.
     CREATE_TABLES_ON_STARTUP: bool = True
+    # Empty = auth disabled (dev only). Production refuses to start without
+    # a long secret -- see _require_secret_in_production below.
+    JWT_SECRET: str = ""
+    RATE_LIMIT_ENABLED: bool = True
     PORT: int = 8001
+
+    @model_validator(mode="after")
+    def _require_secret_in_production(self):
+        if self.ENVIRONMENT == "production" and len(self.JWT_SECRET) < 32:
+            raise ValueError("JWT_SECRET must be set (>=32 chars) when ENVIRONMENT=production")
+        return self
 
     def allowed_origins(self) -> list[str]:
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]

@@ -30,3 +30,27 @@ describe('api helpers', () => {
     await expect(getUserHealth()).resolves.toEqual({ status: 'unhealthy' });
   });
 });
+
+import { clearToken, getToken, setToken } from './index';
+
+describe('auth token handling', () => {
+  it('attaches the Bearer token to authenticated requests', async () => {
+    setToken('test-jwt');
+    mockFetchOnce(true, 200, { users: [], total: 0, skip: 0, limit: 50 });
+    await getProducts();
+    const [, opts] = global.fetch.mock.calls[0];
+    expect(opts.headers.Authorization).toBe('Bearer test-jwt');
+    clearToken();
+  });
+
+  it('clears the token and emits devflow:unauthorized on HTTP 401', async () => {
+    setToken('expired-jwt');
+    const onUnauthorized = vi.fn();
+    window.addEventListener('devflow:unauthorized', onUnauthorized);
+    mockFetchOnce(false, 401, {});
+    await expect(getProducts()).rejects.toThrow('HTTP 401');
+    expect(getToken()).toBeNull();
+    expect(onUnauthorized).toHaveBeenCalled();
+    window.removeEventListener('devflow:unauthorized', onUnauthorized);
+  });
+});

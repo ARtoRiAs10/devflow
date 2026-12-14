@@ -6,11 +6,17 @@ Do not open public issues for unpatched vulnerabilities. Maintainer-run
 reference project — acknowledgement is best-effort within a few days.
 
 ## Current security posture (honest summary)
-- **No authentication/authorization exists** on the CRUD APIs. Anyone who can
-  reach the ALB can list/create/modify users, and user emails are PII.
-  Treat deployment as a trusted-network demo until real auth (OIDC/session)
-  is added — see `docs/owasp-checklist.md` A01. This is the #1 gap before
-  handling real user data.
+- **Authentication exists (JWT), authorization is still coarse.** Register
+  (POST /api/v1/users/, optional password ≥8 chars, PBKDF2-hashed), login at
+  POST /api/v1/auth/login (10 req/min/IP), then send the 30-min bearer token
+  on all CRUD calls (both services verify the shared `JWT_SECRET`; production
+  refuses to start without a ≥32-char secret, managed via Secrets Manager).
+  Any authenticated user can currently CRUD everything — there is a `role`
+  column but no admin gating yet, and tokens are stateless (no revocation
+  list), so treat a leaked token as valid until expiry. Frontend tokens live
+  in localStorage (documented XSS-sensitive choice; httpOnly cookies are the
+  follow-up). Rate limiting: 120/min/IP global + strict credential-endpoint
+  limits (`RATE_LIMIT_ENABLED`).
 - Transport: HTTP by default in Terraform; set `certificate_arn` (ACM) to
   enable the HTTPS listener + redirect. RDS is private, encrypted, password
   from `random_password` → Secrets Manager → ECS `secrets` injection.

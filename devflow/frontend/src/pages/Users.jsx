@@ -4,7 +4,7 @@ import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import Field, { Input } from '../components/Field';
 
-const EMPTY_FORM = { email: '', username: '', full_name: '' };
+const EMPTY_FORM = { email: '', username: '', full_name: '', password: '' };
 
 export default function Users() {
   const [users,   setUsers]   = useState([]);
@@ -35,7 +35,7 @@ export default function Users() {
     setError('');
     try {
       if (modal === 'create') {
-        await createUser(form);
+        await createUser({ ...form, password: form.password || undefined });
       } else {
         await updateUser(modal.user.id, form);
       }
@@ -157,6 +157,10 @@ export default function Users() {
             <Field label="Full Name">
               <Input placeholder="Alice Smith" value={form.full_name}
                 onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))} />
+            </Field>
+            <Field label="Password (min 8 chars, enables login)">
+              <Input type="password" placeholder="••••••••" value={form.password || ''}
+                onChange={e => setForm(f => ({ ...f, password: e.target.value }))} />
             </Field>
           </div>
         </Modal>

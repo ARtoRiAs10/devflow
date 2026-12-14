@@ -3,14 +3,19 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from . import models
+from .auth import _DUMMY_HASH, create_access_token, get_current_user_id, verify_password
 from .database import engine, get_db, settings
+from .ratelimit import RateLimitMiddleware, limiter
 from .routes import router
+from .schemas import LoginRequest, TokenResponse, UserResponse
 
 # ── Structured JSON logging (CloudWatch parses this automatically) ───────────
 logging.basicConfig(
@@ -23,6 +28,8 @@ logger = logging.getLogger("user-service")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     logger.info("User Service starting", extra={"env": settings.ENVIRONMENT})
+    if not settings.JWT_SECRET:
+        logger.warning("JWT_SECRET unset: authentication DISABLED (dev mode only)")
     if settings.CREATE_TABLES_ON_STARTUP:
         # Table creation used to run at import time, which crashed the whole
         # process (and test collection) whenever the DB was briefly
@@ -46,6 +53,10 @@ app = FastAPI(
     docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
     redoc_url=None,
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(RateLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -73,6 +84,33 @@ def health_check(db: Session = Depends(get_db)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database unavailable",
         ) from exc
+
+
+# ── Auth endpoints ───────────────────────────────────────────────────────────
+@app.post("/api/v1/auth/login", response_model=TokenResponse, tags=["auth"])
+@limiter.limit("10/minute")
+async def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)):
+    """Exchange username+password for a 30-minute bearer token (10/min/IP)."""
+    user = db.query(models.User).filter(models.User.username == payload.username.lower()).first()
+    # One PBKDF2 round either way (timing-oracle mitigation), one generic error.
+    ok = verify_password(
+        payload.password,
+        user.password_hash if (user and user.password_hash) else _DUMMY_HASH,
+    )
+    if not user or not user.password_hash or not ok or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    return TokenResponse(
+        access_token=create_access_token(user.id, user.username),
+        expires_in_minutes=30,
+    )
+
+
+@app.get("/api/v1/auth/me", response_model=UserResponse, tags=["auth"])
+def me(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    user = db.get(models.User, user_id) if user_id is not None else None
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+    return user
 
 
 @app.get("/", include_in_schema=False)

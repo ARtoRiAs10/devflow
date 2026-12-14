@@ -1,4 +1,5 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { clearToken } from '../api';
 
 const links = [
   { to: '/',         icon: '⊞', label: 'Dashboard' },
@@ -8,6 +9,8 @@ const links = [
 
 export default function Navbar() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const handleLogout = () => { clearToken(); navigate('/login', { replace: true }); };
   return (
     <aside className="w-56 bg-gray-900 flex flex-col shrink-0 h-full">
       {/* Logo */}
@@ -39,7 +42,8 @@ export default function Navbar() {
       </nav>
 
       {/* Footer */}
-      <div className="px-4 py-4 border-t border-gray-700">
+      <div className="px-4 py-4 border-t border-gray-700 space-y-2">
+        <button onClick={handleLogout} className="text-xs text-gray-400 hover:text-white">↩ Sign out</button>
         <p className="text-xs text-gray-500 font-mono">v1.0.0</p>
         <p className="text-xs text-gray-600 mt-0.5">Amazon SDE 1 Project</p>
       </div>

@@ -52,3 +52,22 @@ resource "aws_secretsmanager_secret_version" "db_url" {
   secret_id     = aws_secretsmanager_secret.db_url.id
   secret_string = "postgresql://${var.db_username}:${random_password.db.result}@${aws_db_instance.main.endpoint}/${var.db_name}"
 }
+
+# JWT signing secret — same pattern as the DB URL: generated, stored in
+# Secrets Manager, injected into ECS tasks as JWT_SECRET. Shared by both
+# services so user-service tokens validate on product-service.
+resource "random_password" "jwt" {
+  length  = 64
+  special = false
+}
+
+resource "aws_secretsmanager_secret" "jwt_secret" {
+  name                    = "${var.project}/jwt-secret"
+  recovery_window_in_days = 7
+  tags                    = var.common_tags
+}
+
+resource "aws_secretsmanager_secret_version" "jwt_secret" {
+  secret_id     = aws_secretsmanager_secret.jwt_secret.id
+  secret_string = random_password.jwt.result
+}

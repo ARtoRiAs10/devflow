@@ -6,3 +6,5 @@ psycopg2-binary==2.9.13
 pydantic==2.14.4
 pydantic-settings==2.16.4
 python-dotenv==1.2.4
+PyJWT==2.15.1
+slowapi==0.1.10

@@ -78,9 +78,32 @@ license changed to **GNU GPL-3.0-or-later** per explicit user instruction.
   (`docker buildx --check` passes; CI builds on GitHub runners).
 - Frontend not browser-tested; covered by Vitest component/API tests + production build.
 
+## Post-audit addition — authentication & rate limiting (same branch)
+
+Requested after the initial audit. Implemented: PBKDF2-HMAC-SHA256 password
+hashing (600k iterations, per-user salt, constant-time verify, dummy-hash
+timing mitigation), optional password on registration, `POST /api/v1/auth/login`
+(10/min/IP), 30-min HS256 JWTs verified statelessly by **both** services via
+shared `JWT_SECRET` (Terraform Secrets Manager + ECS `secrets` injection;
+production startup **fails fast** without a ≥32-char secret; dev runs open
+with a warning when unset). All CRUD endpoints require a valid bearer token
+(401 otherwise); `/health`, registration and login stay public by necessity.
+Rate limiting: global 120/min/IP counting middleware (health-exempt;
+`slowapi`'s middleware can't see FastAPI 0.168 `_IncludedRouter` handlers —
+verified empirically, hence the explicit middleware) + slowapi decorators
+on login/register. Frontend: Login page, token-aware API client, route
+guard, 401→logout redirect, password field on user creation.
+Known limits: stateless tokens can't be individually revoked before expiry;
+`role` column stored but not yet enforced (any authenticated user can CRUD —
+add admin gating before multi-tenant use); pre-auth accounts have
+`password_hash=NULL` and cannot log in until a password is set;
+`create_all` will not add the new columns to pre-existing production tables
+(run an `ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)` /
+`role VARCHAR(20) NOT NULL DEFAULT 'user'`, or adopt Alembic — tracked).
+
 ## Gates after the upgrade
 lint **ok** (ruff E,F,I,UP,B,S) | format **ok** | backend tests **ok**
-(48 passed, env-free) | frontend tests **ok** (7 passed) | coverage
+(63 passed, env-free) | frontend tests **ok** (9 passed) | coverage
 **91% / 90%** (gate 85%) | pip-audit **clean** | npm prod audit **0 vulns** |
 bandit **0 issues** | terraform **fmt+validate ok** | build/run: TestClient
 suites + Vite build **ok**, AWS deploy **not executed** (no account).

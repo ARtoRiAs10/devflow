@@ -5,6 +5,11 @@ interfered (tables dropped by one module's fixture broke another's).
 One conftest for the whole service fixes that.
 """
 
+import os
+
+os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-chars-long")
+os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
+
 import pytest
 from app.database import get_db
 from app.main import app
@@ -40,4 +45,13 @@ def reset_db():
 
 @pytest.fixture()
 def client():
-    return TestClient(app)
+    """Authenticated client (stateless JWT minted directly — no DB user needed)."""
+    from app.auth import create_access_token
+
+    token = create_access_token(1, "test-user")
+    return TestClient(app, headers={"Authorization": f"Bearer {token}"})
+
+
+@pytest.fixture()
+def anon_client():
+    return TestClient(app, raise_server_exceptions=False)

@@ -2,6 +2,16 @@
 
 ## [Unreleased] — production-grade upgrade (branch `production-grade-upgrade`)
 
+### Added (post-audit follow-up)
+- **Authentication**: PBKDF2 password hashing, optional password on registration,
+  `POST /api/v1/auth/login` (10/min/IP), 30-min JWT bearer tokens required on all
+  CRUD endpoints in both services (shared `JWT_SECRET`; production fail-fast
+  without ≥32-char secret; Terraform Secrets Manager wiring + ECS injection).
+  Frontend Login page, route guard, token-aware API client, 401→logout.
+- **Rate limiting**: global 120/min/IP middleware (health-exempt) + slowapi
+  decorators on login/register; `RATE_LIMIT_ENABLED` toggle.
+- Tests: +15 backend (auth/rate-limit) + 2 frontend (token handling).
+
 ### Changed (breaking — read before upgrading)
 - **License: Apache-2.0 → GNU GPL-3.0-or-later** (per maintainer instruction).
 - Dependencies upgraded to current tested pins (FastAPI 0.109→0.168, SQLAlchemy
@@ -38,4 +48,4 @@
 
 ## [1.0.0] — pre-upgrade (`bc04d9e`)
 Two FastAPI CRUD services, React frontend (undeployed), Terraform AWS stack,
-nested CI workflow. 21 tests (only runnable with forced SQLite env).
+nested CI workflow. 63 backend + 9 frontend tests (21 pre-upgrade, only runnable with forced SQLite env).

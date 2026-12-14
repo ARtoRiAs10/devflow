@@ -1,13 +1,22 @@
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class UserCreate(BaseModel):
     email: str
     username: str
     full_name: str | None = None
+    # Optional at the schema level so pre-auth clients keep working;
+    # accounts intended to log in must set one (>= 8 chars, hashed, never stored raw).
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+
+    @field_validator("password", mode="before")
+    @classmethod
+    def _empty_password_is_unset(cls, v):
+        # Forms submit "" for "no password" -- treat as unset, not a 422.
+        return v or None
 
     @field_validator("username")
     @classmethod
@@ -50,3 +59,14 @@ class UserList(BaseModel):
     total: int
     skip: int
     limit: int
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"  # noqa: S105 - OAuth2 token type, not a secret
+    expires_in_minutes: int = 30

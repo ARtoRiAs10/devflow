@@ -40,10 +40,16 @@ resource "aws_ecs_task_definition" "user_service" {
     ]
 
     # DB URL injected from Secrets Manager — never in env vars or source code
-    secrets = [{
-      name      = "DATABASE_URL"
-      valueFrom = aws_secretsmanager_secret.db_url.arn
-    }]
+    secrets = [
+      {
+        name      = "DATABASE_URL"
+        valueFrom = aws_secretsmanager_secret.db_url.arn
+      },
+      {
+        name      = "JWT_SECRET"
+        valueFrom = aws_secretsmanager_secret.jwt_secret.arn
+      }
+    ]
 
     logConfiguration = {
       logDriver = "awslogs"
@@ -87,10 +93,16 @@ resource "aws_ecs_task_definition" "product_service" {
       { name = "PORT", value = "8001" }
     ]
 
-    secrets = [{
-      name      = "DATABASE_URL"
-      valueFrom = aws_secretsmanager_secret.db_url.arn
-    }]
+    secrets = [
+      {
+        name      = "DATABASE_URL"
+        valueFrom = aws_secretsmanager_secret.db_url.arn
+      },
+      {
+        name      = "JWT_SECRET"
+        valueFrom = aws_secretsmanager_secret.jwt_secret.arn
+      }
+    ]
 
     logConfiguration = {
       logDriver = "awslogs"

@@ -29,6 +29,8 @@ services:
       ENVIRONMENT: development
       LOG_LEVEL: debug
       ALLOWED_ORIGINS: http://localhost:3000
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-32chars!}
+      RATE_LIMIT_ENABLED: "true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -48,6 +50,8 @@ services:
       ENVIRONMENT: development
       LOG_LEVEL: debug
       ALLOWED_ORIGINS: http://localhost:3000
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-32chars!}
+      RATE_LIMIT_ENABLED: "true"
       PORT: 8001
     depends_on:
       postgres:

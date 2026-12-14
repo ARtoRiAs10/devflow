@@ -21,6 +21,7 @@ svc = sys.argv[1]
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "services", svc))
 sys.path.insert(0, os.getcwd())
 os.environ.setdefault("DATABASE_URL", "sqlite:////tmp/bench-%s.db" % svc)
+os.environ.setdefault("JWT_SECRET", "bench-secret-at-least-32-chars-long")
 from fastapi.testclient import TestClient
 from app.main import app
 from app.database import get_db
@@ -37,6 +38,20 @@ def ov():
     finally: db.close()
 app.dependency_overrides[get_db] = ov
 c = TestClient(app, raise_server_exceptions=False)
+# Authenticate (register+login on user-service; mint an equivalent token
+# directly on product-service, which shares JWT_SECRET verification).
+if svc == "user-service":
+    _creds = {"username": "benchuser", "password": "bench-password-123"}
+    c.post("/api/v1/users/", json={"email": "bench@example.com", **_creds})
+    _r = c.post("/api/v1/auth/login", json=_creds)
+else:
+    import jwt as _jwt
+    from app.database import settings as _settings
+    _secret = _settings.JWT_SECRET or "bench-secret-at-least-32-chars-long"
+    _tok_direct = _jwt.encode({"sub": "1", "username": "bench"}, _secret, algorithm="HS256")
+    _r = type("R", (), {"json": lambda self: {"access_token": _tok_direct}})()
+_tok = _r.json().get("access_token", "")
+c.headers.update({"Authorization": f"Bearer {_tok}"})
 prefix = "/api/v1/users" if svc == "user-service" else "/api/v1/products"
 if svc == "user-service":
     payload = {"email": "bench@example.com", "username": "benchuser", "full_name": "Bench"}

@@ -5,7 +5,7 @@ Checked 2026-12-14 (OWASP Top 10 2021). ✅ addressed · ⚠️ partial · N/A.
 ## A01 Broken Access Control
 | Item | Status | Evidence |
 |---|---|---|
-| **No authn/authz on any endpoint** — anyone reaching the ALB can CRUD users (incl. PII emails) and products | ⚠️ **known gap** | Documented in SECURITY.md/AUDIT P2; deploy only on trusted networks until OIDC/session auth lands. No object-level checks exist because there are no identities |
+| Authentication now required on all CRUD endpoints (JWT bearer, PBKDF2 passwords) | ⚠️ partial | Login/register/health public by necessity; **authorization still coarse** — any authenticated user can CRUD everything (`role` stored, not enforced; no per-token revocation). Next: admin gating + httpOnly cookies |
 | CORS previously `*` on unauthenticated CRUD | ✅ fixed | Explicit allowlist via `ALLOWED_ORIGINS` (localhost defaults), credentials off, headers narrowed |
 | Docs exposed in production | ✅ | `/docs` disabled when `ENVIRONMENT=production`; redoc always off |
 | Soft-deleted rows still fetchable by id | ⚠️ | Existing tested behaviour; decide intent before real data |

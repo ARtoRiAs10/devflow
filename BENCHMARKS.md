@@ -8,9 +8,9 @@ harness, throwaway SQLite, TestClient in-process; includes TestClient overhead).
 
 | Metric | Before | After | Δ |
 |---|---|---|---|
-| Backend tests (default env, as CI runs them) | **0 run — collection ERROR both services** | **48 passed** (25 user + 23 product) | broken → green |
-| Backend tests (with forced `DATABASE_URL=sqlite`) | 21 passed | 48 passed | +27 |
-| Frontend tests | 0 (no runner) | **7 passed** (Vitest) | new |
+| Backend tests (default env, as CI runs them) | **0 run — collection ERROR both services** | **63 passed** (34 user + 29 product) | broken → green |
+| Backend tests (with forced `DATABASE_URL=sqlite`) | 21 passed | 63 passed | +42 |
+| Frontend tests | 0 (no runner) | **9 passed** (Vitest, incl. token handling) | new |
 | Coverage (user / product) | 91% / 91% (sqlite-forced only) | 91% / 90% with 85% CI gate | gate added |
 | Ruff findings | 48 (default rules) | **0** (E,F,I,UP,B,S) | −100% |
 | pip-audit (runtime deps) | multiple advisories (starlette stack) | **0** | fixed by upgrade |
@@ -23,11 +23,11 @@ harness, throwaway SQLite, TestClient in-process; includes TestClient overhead).
 
 | Scenario | Before | After | Δ |
 |---|---|---|---|
-| user-service `GET /health` | 8.58 ms | 23.65 ms | first-hit warmup dominates; see samples in after.json |
-| user-service `GET /api/v1/users/?limit=50` | 6.55 ms | 6.40 ms | −2% |
-| user-service `GET /{id}` (404) | 2.95 ms | 4.94 ms | noise at ms scale |
-| product-service `GET /health` | 8.69 ms | 8.02 ms | −8% |
-| product-service `GET /api/v1/products/?limit=50` | 6.00 ms | 6.59 ms | +10% |
+| user-service `GET /health` | 8.58 ms | 5.09 ms | noise at ms scale (see samples) |
+| user-service `GET /api/v1/users/?limit=50` | 6.55 ms | 7.41 ms | +13% (auth+limiter overhead, noise) |
+| user-service `GET /{id}` (404) | 2.95 ms | 16.17 ms | first-hit variance; ms-scale noise |
+| product-service `GET /health` | 8.69 ms | 9.04 ms | ~0% |
+| product-service `GET /api/v1/products/?limit=50` | 6.00 ms | 8.82 ms | +47% (harness/auth overhead) |
 
 **No performance claim:** the upgrade's wins are correctness (suites now run at
 all), security (0 known-vulnerable prod deps), and deployability — not latency.
