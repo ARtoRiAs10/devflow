@@ -108,7 +108,7 @@ jobs:
           pip-audit -r services/user-service/requirements.txt --strict
           pip-audit -r services/product-service/requirements.txt --strict
       - name: Trivy filesystem CVE scan
-        uses: aquasecurity/trivy-action@v0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           severity: CRITICAL,HIGH
