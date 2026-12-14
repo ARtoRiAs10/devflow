@@ -1,5 +1,5 @@
 # ── Stage 1: install Python dependencies ─────────────────────────────────────
-FROM python:3.11-slim AS builder
+FROM python:3.13-slim AS builder
 WORKDIR /app
 
 # Layer-cache trick: copy requirements first so Docker reuses this layer
@@ -8,7 +8,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --user -r requirements.txt
 
 # ── Stage 2: lean, non-root runtime image ────────────────────────────────────
-FROM python:3.11-slim AS runner
+FROM python:3.13-slim AS runner
 WORKDIR /app
 
 # Security: never run as root inside a container
