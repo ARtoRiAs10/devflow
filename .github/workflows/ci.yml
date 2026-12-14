@@ -1,0 +1,211 @@
+name: CI/CD Pipeline
+
+# NOTE: this workflow must live at the REPO ROOT. The previous copy inside
+# devflow/.github/workflows/ was nested one level too deep -- GitHub only
+# reads <root>/.github/workflows, so that pipeline never ran.
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 0 * * *"   # nightly security scan
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  ECR_USER: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com/devflow-user
+  ECR_PRODUCT: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com/devflow-product
+  ECR_FRONTEND: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com/devflow-frontend
+
+jobs:
+  test:
+    name: Test & Lint (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: devflow
+    strategy:
+      matrix:
+        service: [user-service, product-service]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: devflow/services/${{ matrix.service }}/requirements-dev.txt
+      - name: Install dependencies
+        run: |
+          cd services/${{ matrix.service }}
+          pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: ruff check services/${{ matrix.service }}/app services/${{ matrix.service }}/tests
+      - name: Run tests with coverage (gate 85%)
+        run: |
+          cd services/${{ matrix.service }}
+          pytest tests/ -q --cov=app --cov-report=xml --cov-report=term --cov-fail-under=85
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.service }}
+          path: devflow/services/${{ matrix.service }}/coverage.xml
+
+  frontend:
+    name: Frontend (test, build, audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: devflow/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: devflow/frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  terraform:
+    name: Terraform (fmt + validate)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: devflow/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -diff -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    needs: [test, frontend]
+    defaults:
+      run:
+        working-directory: devflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: devflow/services/user-service/requirements-dev.txt
+      - run: pip install bandit pip-audit
+      - name: Bandit SAST (Python)
+        run: bandit -r services/user-service/app services/product-service/app -ll
+      - name: pip-audit (runtime deps)
+        run: |
+          pip-audit -r services/user-service/requirements.txt --strict
+          pip-audit -r services/product-service/requirements.txt --strict
+      - name: Trivy filesystem CVE scan
+        uses: aquasecurity/trivy-action@v0.24.0
+        with:
+          scan-type: fs
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+  build-push:
+    name: Build & Push to ECR
+    runs-on: ubuntu-latest
+    needs: [security-scan, terraform]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      # ECR repos are IMMUTABLE: push the commit SHA only (no :latest --
+      # re-pushing an existing tag would be rejected on the second deploy).
+      - name: Build and push images (sha-tagged)
+        uses: docker/build-push-action@v6
+        with:
+          context: devflow/services/user-service
+          push: true
+          tags: ${{ env.ECR_USER }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build and push product-service
+        uses: docker/build-push-action@v6
+        with:
+          context: devflow/services/product-service
+          push: true
+          tags: ${{ env.ECR_PRODUCT }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build and push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: devflow/frontend
+          push: true
+          tags: ${{ env.ECR_FRONTEND }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to ECS Fargate
+    runs-on: ubuntu-latest
+    needs: build-push
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Roll each service onto the new SHA image
+        env:
+          ECR_USER: ${{ env.ECR_USER }}
+          ECR_PRODUCT: ${{ env.ECR_PRODUCT }}
+          ECR_FRONTEND: ${{ env.ECR_FRONTEND }}
+        run: |
+          deploy_one () {
+            local family="$1" container="$2" image="$3"
+            local arn
+            arn=$(aws ecs describe-task-definition --task-definition "$family" --query 'taskDefinition.taskDefinitionArn' --output text)
+            local def
+            def=$(aws ecs describe-task-definition --task-definition "$arn" \
+              --query 'taskDefinition' --output json \
+              | jq --arg c "$container" --arg img "$image" '
+                  del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                      .compatibilities, .registeredAt, .deregisteredAt)
+                  | .containerDefinitions |= map(if .name == $c then .image = $img else . end)')
+            local new_arn
+            new_arn=$(aws ecs register-task-definition --cli-input-json "$def" --query 'taskDefinition.taskDefinitionArn' --output text)
+            aws ecs update-service --cluster devflow-cluster \
+              --service "$family" --task-definition "$new_arn" \
+              --force-new-deployment --output text --query 'service.serviceName'
+          }
+          deploy_one devflow-user-service user-service "${ECR_USER}:${GITHUB_SHA}"
+          deploy_one devflow-product-service product-service "${ECR_PRODUCT}:${GITHUB_SHA}"
+          deploy_one devflow-frontend frontend "${ECR_FRONTEND}:${GITHUB_SHA}"
+      - name: Wait for services to stabilise
+        run: |
+          aws ecs wait services-stable \
+            --cluster devflow-cluster \
+            --services devflow-user-service devflow-product-service devflow-frontend
+      - name: Notify on failure
+        if: failure()
+        run: echo "Deployment failed — circuit breaker will auto-rollback ECS tasks"

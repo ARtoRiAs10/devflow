@@ -42,3 +42,13 @@ output "github_deploy_role_arn" {
 output "vpc_id" {
   value = aws_vpc.main.id
 }
+
+output "ecr_frontend_url" {
+  description = "ECR repository URL — Frontend"
+  value       = aws_ecr_repository.frontend.repository_url
+}
+
+output "frontend_url" {
+  description = "Public URL of the DevFlow web UI (ALB default action)"
+  value       = "http://${aws_lb.main.dns_name}/"
+}

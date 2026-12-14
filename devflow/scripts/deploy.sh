@@ -5,7 +5,7 @@
 set -euo pipefail
 
 CLUSTER="${CLUSTER:-devflow-cluster}"
-SERVICES=("devflow-user-service" "devflow-product-service")
+SERVICES=("devflow-user-service" "devflow-product-service" "devflow-frontend")
 
 echo "==> Forcing new ECS deployment on cluster: $CLUSTER"
 for svc in "${SERVICES[@]}"; do

@@ -38,7 +38,7 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
   statistic           = "Sum"
   threshold           = 10
   alarm_description   = "ALB returning more than 10 5xx errors per minute"
-  dimensions = { LoadBalancer = aws_lb.main.arn_suffix }
+  dimensions          = { LoadBalancer = aws_lb.main.arn_suffix }
 }
 
 resource "aws_cloudwatch_metric_alarm" "rds_high_cpu" {
@@ -51,7 +51,7 @@ resource "aws_cloudwatch_metric_alarm" "rds_high_cpu" {
   statistic           = "Average"
   threshold           = 75
   alarm_description   = "RDS CPU > 75% for 3 minutes"
-  dimensions = { DBInstanceIdentifier = aws_db_instance.main.identifier }
+  dimensions          = { DBInstanceIdentifier = aws_db_instance.main.identifier }
 }
 
 resource "aws_cloudwatch_metric_alarm" "rds_storage_low" {
@@ -62,9 +62,9 @@ resource "aws_cloudwatch_metric_alarm" "rds_storage_low" {
   namespace           = "AWS/RDS"
   period              = 300
   statistic           = "Average"
-  threshold           = 5368709120  # 5 GB in bytes
+  threshold           = 5368709120 # 5 GB in bytes
   alarm_description   = "RDS free storage below 5 GB"
-  dimensions = { DBInstanceIdentifier = aws_db_instance.main.identifier }
+  dimensions          = { DBInstanceIdentifier = aws_db_instance.main.identifier }
 }
 
 # ── Dashboard ─────────────────────────────────────────────────────────────────
@@ -73,8 +73,11 @@ resource "aws_cloudwatch_dashboard" "main" {
   dashboard_body = jsonencode({
     widgets = [
       {
-        type       = "metric"
-        x = 0; y = 0; width = 12; height = 6
+        type   = "metric"
+        x      = 0
+        y      = 0
+        width  = 12
+        height = 6
         properties = {
           title  = "ECS CPU Utilisation (%)"
           period = 60
@@ -86,18 +89,24 @@ resource "aws_cloudwatch_dashboard" "main" {
         }
       },
       {
-        type       = "metric"
-        x = 12; y = 0; width = 12; height = 6
+        type   = "metric"
+        x      = 12
+        y      = 0
+        width  = 12
+        height = 6
         properties = {
-          title  = "ALB Request Count"
-          period = 60
-          stat   = "Sum"
+          title   = "ALB Request Count"
+          period  = 60
+          stat    = "Sum"
           metrics = [["AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${aws_lb.main.arn_suffix}"]]
         }
       },
       {
-        type       = "metric"
-        x = 0; y = 6; width = 12; height = 6
+        type   = "metric"
+        x      = 0
+        y      = 6
+        width  = 12
+        height = 6
         properties = {
           title  = "ALB 5xx Error Rate"
           period = 60
@@ -109,18 +118,27 @@ resource "aws_cloudwatch_dashboard" "main" {
         }
       },
       {
-        type       = "metric"
-        x = 12; y = 6; width = 12; height = 6
+        type   = "metric"
+        x      = 12
+        y      = 6
+        width  = 12
+        height = 6
         properties = {
           title  = "RDS CPU & Connections"
           period = 60
           stat   = "Average"
           metrics = [
-            ["AWS/RDS", "CPUUtilization",     "DBInstanceIdentifier", "${var.project}-postgres"],
+            ["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", "${var.project}-postgres"],
             ["AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", "${var.project}-postgres"]
           ]
         }
       }
     ]
   })
+}
+
+resource "aws_cloudwatch_log_group" "frontend" {
+  name              = "/ecs/${var.project}/frontend"
+  retention_in_days = 30
+  tags              = var.common_tags
 }

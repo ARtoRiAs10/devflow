@@ -10,13 +10,13 @@ resource "aws_db_subnet_group" "main" {
 }
 
 resource "aws_db_instance" "main" {
-  identifier        = "${var.project}-postgres"
-  engine            = "postgres"
-  engine_version    = "15.4"
-  instance_class    = var.db_instance_class
-  allocated_storage = 20
-  max_allocated_storage = 100  # auto-scales storage up to 100 GB
-  storage_encrypted = true
+  identifier            = "${var.project}-postgres"
+  engine                = "postgres"
+  engine_version        = "15.4"
+  instance_class        = var.db_instance_class
+  allocated_storage     = 20
+  max_allocated_storage = 100 # auto-scales storage up to 100 GB
+  storage_encrypted     = true
 
   db_name  = var.db_name
   username = var.db_username
@@ -25,10 +25,10 @@ resource "aws_db_instance" "main" {
   db_subnet_group_name   = aws_db_subnet_group.main.name
   vpc_security_group_ids = [aws_security_group.rds.id]
 
-  multi_az               = false           # set true for production HA
-  publicly_accessible    = false
-  deletion_protection    = false           # set true in production
-  skip_final_snapshot    = false
+  multi_az                  = false # set true for production HA
+  publicly_accessible       = false
+  deletion_protection       = var.rds_deletion_protection
+  skip_final_snapshot       = false
   final_snapshot_identifier = "${var.project}-final-snapshot"
 
   backup_retention_period = 7

@@ -1,14 +1,14 @@
-from pydantic import BaseModel, field_validator
-from typing import Optional
 from datetime import datetime
+
+from pydantic import BaseModel, field_validator
 
 
 class ProductCreate(BaseModel):
     name: str
-    description: Optional[str] = None
+    description: str | None = None
     price: float
     stock: int = 0
-    category: Optional[str] = None
+    category: str | None = None
     sku: str
 
     @field_validator("price")
@@ -32,21 +32,39 @@ class ProductCreate(BaseModel):
 
 
 class ProductUpdate(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    price: Optional[float] = None
-    stock: Optional[int] = None
-    category: Optional[str] = None
-    is_active: Optional[bool] = None
+    # Same invariants as ProductCreate. Previously PUT bypassed them entirely:
+    # negative prices/stock could be written via update.
+    name: str | None = None
+    description: str | None = None
+    price: float | None = None
+    stock: int | None = None
+    category: str | None = None
+    is_active: bool | None = None
+
+    @field_validator("price")
+    @classmethod
+    def price_must_be_positive(cls, v: float | None) -> float | None:
+        if v is None:
+            return v
+        if v < 0:
+            raise ValueError("Price must be >= 0")
+        return round(v, 2)
+
+    @field_validator("stock")
+    @classmethod
+    def stock_must_be_non_negative(cls, v: int | None) -> int | None:
+        if v is not None and v < 0:
+            raise ValueError("Stock cannot be negative")
+        return v
 
 
 class ProductResponse(BaseModel):
     id: int
     name: str
-    description: Optional[str]
+    description: str | None
     price: float
     stock: int
-    category: Optional[str]
+    category: str | None
     sku: str
     is_active: bool
     created_at: datetime

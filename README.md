@@ -1,129 +1,118 @@
 # DevFlow — CI/CD Pipeline Automation Platform
 
-> **Amazon SDE 1 Portfolio Project** · Python · Docker · Terraform · GitHub Actions · AWS
+> **Amazon SDE 1 Portfolio Project** · FastAPI · React · Docker · Terraform · GitHub Actions · AWS
 
-A production-grade DevOps project demonstrating two FastAPI microservices deployed to **AWS ECS Fargate** via a fully automated GitHub Actions CI/CD pipeline, with all infrastructure managed as code through Terraform.
-
----
-
-## Architecture Overview
+Two FastAPI microservices (users, products) + React frontend, deployed to
+**AWS ECS Fargate** behind an ALB via a GitHub Actions CI/CD pipeline —
+all infrastructure as Terraform. **Production-grade upgraded in 1.4.0**
+(branch `production-grade-upgrade`): the nested CI that never ran now runs
+from the repo root, both test suites pass env-free (they previously failed
+at collection), the frontend actually deploys (Compose + ECS), Terraform
+validates, and production dependencies audit clean. Details:
+[AUDIT.md](AUDIT.md). License: **GNU GPL-3.0-or-later** (changed from Apache-2.0).
 
 ```
-Internet
-   │ HTTPS
-   ▼
-AWS ALB  ──/api/v1/users/*──▶  ECS Fargate: User Service    (:8000)
-         ──/api/v1/products/*▶  ECS Fargate: Product Service (:8001)
-                                      │
-                                      ▼
-                               RDS PostgreSQL (private subnet)
-
-GitHub push ──▶ GitHub Actions ──▶ ECR ──── deploy image ──▶ ECS
-                (test→scan→build)
-                                  CloudWatch (logs + alarms)
+Internet ──HTTPS──▶ ALB ──/───────────────▶ ECS: Frontend (nginx+React :8080)
+                        ├──/api/v1/users/*─▶ ECS: User Service    (:8000)
+                        └──/api/v1/products▶ ECS: Product Service (:8001)
+                                                   │
+                                            RDS PostgreSQL (private subnet)
+GitHub push ──▶ Actions (test→scan→build→deploy) ──▶ ECR (SHA tags) ──▶ ECS
 ```
 
-### AWS services used
-
-| Service | Role |
-|---|---|
-| ECS Fargate | Serverless container orchestration |
-| ECR | Private Docker image registry |
-| ALB | HTTP load balancer + path-based routing |
-| RDS PostgreSQL | Managed relational database (private subnet) |
-| Secrets Manager | DB credentials — never in env vars or source |
-| CloudWatch | Structured logs, metric alarms, dashboard |
-| IAM + OIDC | Least-privilege roles; GitHub deploys without static keys |
-| VPC | Public/private subnet isolation, NAT Gateway |
-
----
-
-## Project Structure
+App code lives in `devflow/`; automation and project docs live at the root.
 
 ```
 devflow/
-├── .github/workflows/main.yml   # CI/CD pipeline (4 jobs)
-├── services/
-│   ├── user-service/            # FastAPI CRUD for users
-│   │   ├── app/
-│   │   │   ├── main.py          # FastAPI app + /health endpoint
-│   │   │   ├── models.py        # SQLAlchemy User model
-│   │   │   ├── schemas.py       # Pydantic request/response schemas
-│   │   │   ├── routes.py        # CRUD routes (/api/v1/users)
-│   │   │   └── database.py      # Engine, session, settings
-│   │   ├── tests/test_routes.py # 10 pytest tests (in-memory SQLite)
-│   │   ├── Dockerfile           # Multi-stage build
-│   │   └── requirements.txt
-│   └── product-service/         # FastAPI CRUD for products + stock management
-│       ├── app/                 # (same structure as user-service)
-│       ├── tests/test_routes.py # 11 pytest tests
-│       └── Dockerfile
-├── terraform/                   # All AWS infrastructure as code
-│   ├── main.tf                  # Provider + S3 backend
-│   ├── variables.tf
-│   ├── outputs.tf
-│   ├── vpc.tf                   # VPC, subnets, security groups
-│   ├── ecr.tf                   # ECR repos + lifecycle policies
-│   ├── ecs.tf                   # Cluster, task defs, services, auto-scaling
-│   ├── alb.tf                   # ALB + target groups + listener rules
-│   ├── rds.tf                   # PostgreSQL + Secrets Manager
-│   ├── iam.tf                   # ECS roles + GitHub OIDC role
-│   └── cloudwatch.tf            # Log groups, alarms, dashboard
-├── scripts/
-│   ├── deploy.sh                # Manual ECS deployment
-│   └── health-check.sh          # Ping /health on all services
-├── docker-compose.yml           # Local development (all services + Postgres)
-├── docker-compose.test.yml      # CI test-only compose file
-├── Makefile                     # Convenience commands
-└── .env.example                 # Sample env vars
+├── services/user-service/     # FastAPI CRUD (:8000) — app/, tests/ (25), Dockerfile
+├── services/product-service/  # FastAPI CRUD + stock (:8001) — app/, tests/ (23), Dockerfile
+├── frontend/                  # React+Vite UI, nginx (:8080) — Vitest (7), Dockerfile
+├── terraform/                 # AWS: VPC, ALB, ECS, ECR, RDS, Secrets Manager, CloudWatch, IAM/OIDC
+├── benchmarks/bench.py        # API micro-benchmark harness
+├── docker-compose.yml         # postgres + both APIs + frontend
+├── Makefile                   # up/test/lint/tf/deploy convenience targets
+└── .env.example
 ```
 
----
-
-## Quick Start — Local Development
-
-### Prerequisites
-
-| Tool | Version |
-|---|---|
-| Docker Desktop | 24+ |
-| Python | 3.11+ |
-| make | any |
-
-### 1 · Clone and start
+## Quick start (local, no AWS needed)
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/devflow.git
-cd devflow
-
-# Start Postgres + both services (with hot-reload)
-make up
+git clone https://github.com/ARtoRiAs10/devflow.git
+cd devflow/devflow
+cp .env.example .env        # optional — dev defaults work as-is
+docker compose up -d        # Postgres + user-service + product-service + frontend
+# UI http://localhost:3000 · User API :8000/docs · Product API :8001/docs
+make test                   # backend (in-memory SQLite) + frontend Vitest
+make lint                   # ruff
 ```
 
-Services will be available at:
+Deploying: [docs/deployment.md](docs/deployment.md) (Compose-on-a-VM path and
+the full AWS Terraform/ECS bootstrap, including the one-time `:latest` image
+push that immutable ECR requires).
 
-- **User Service** → http://localhost:8000/docs
-- **Product Service** → http://localhost:8001/docs
-- **Postgres** → `localhost:5432` (user: `devflow`, pass: `devflow_local`)
-
-### 2 · Run tests
+## Tests, lint, benchmarks
 
 ```bash
-# No Docker needed — uses in-memory SQLite
-make test
+cd devflow/services/user-service && pip install -r requirements-dev.txt && pytest -q --cov=app --cov-fail-under=85
+cd ../product-service && pip install -r requirements-dev.txt && pytest -q --cov=app --cov-fail-under=85
+cd ../../frontend && npm ci && npm test && npm run build
+cd .. && python benchmarks/bench.py --repeat 5
 ```
 
-### 3 · Lint
+CI (`.github/workflows/ci.yml`) runs all of the above plus Terraform
+fmt/validate, bandit, strict pip-audit, production `npm audit`, Trivy, and —
+on `main` — SHA-tagged ECR pushes + rolling ECS deploys via OIDC.
 
-```bash
-make lint
-```
+## Benchmark results (before → after the production upgrade)
 
-### 4 · Stop
+Full method and caveats: [BENCHMARKS.md](BENCHMARKS.md) (raw data in
+`devflow/benchmarks/{before,after}.json`).
 
-```bash
-make down
-```
+| Metric | Before | After | Improvement |
+|---|---|---|---|
+| Backend tests (as CI runs them, no env) | **0 — collection ERROR** | **48 passed** | broken → green |
+| Frontend tests | 0 (no runner) | **7 passed** | new |
+| Coverage (user/product) | 91%/91% only with forced SQLite env | 91%/90% **with CI gate 85%** | enforced |
+| Frontend Docker build | **fails** (`npm ci`, no lockfile) | works | fixed |
+| `terraform validate` | **fails** (invalid HCL) | **valid** | fixed |
+| pip-audit (runtime) | multiple advisories | **0** | fixed |
+| npm audit (production) | 2 vulnerabilities | **0** | fixed |
+| Ruff findings | 48 | **0** | −100% |
+| CI | nested workflow — never ran | root CI, 6 jobs | fixed |
+| API latency (TestClient) | — | — | **no claim** (see BENCHMARKS.md) |
 
----
+## What improved (X improved Y by doing Z)
 
+| X (before) | Improved Y (after) | By doing Z |
+|---|---|---|
+| CI workflow at `devflow/.github/` — GitHub never ran it | Root CI runs test/frontend/terraform/security/build/deploy on every PR | Moving `.github/workflows/ci.yml` to the repo root with `working-directory: devflow` |
+| Test suites crashed at collection (`create_all` at import vs absent Postgres) | 48 env-free passing tests | Lifespan-managed startup + SQLite-safe engine factory + driver normalisation |
+| Frontend excluded from Compose, CI images, and Terraform | UI deploys everywhere (Compose :3000, ECS behind ALB default action) | Adding the frontend service/ECR repo/ECS service/target group end-to-end |
+| `npm ci` build failure (no lockfile) | Reproducible frontend builds | Committing `package-lock.json` |
+| ECS health checks called `curl` (absent in slim images) | Tasks can actually become healthy | `python3 urllib` health commands mirroring the image HEALTHCHECK |
+| CI pushed `:latest` into IMMUTABLE ECR (2nd deploy would fail) | Repeatable SHA-tag deploys | SHA-only tags + registering new task-definition revisions per deploy |
+| `terraform validate` failing on invalid HCL | Valid, fmt-clean config gated in CI | Fixing dashboard-widget semicolons and single-line blocks |
+| CORS `*` on unauthenticated CRUD APIs | Explicit origin allowlist | `ALLOWED_ORIGINS` setting (localhost defaults), credentials off |
+| Negative price/stock writable via PUT (validators only on create) | Invariants hold on update too (422) | Sharing validators with `ProductUpdate` + regression tests |
+| Stock read-modify-write race (lost updates/oversell) | Atomic stock adjustments | Single guarded `UPDATE … WHERE stock + delta >= 0` |
+| FastAPI 0.109-era stack with multiple pip-audit advisories | 0 known vulnerabilities | Upgrading pinned deps (FastAPI/SQLAlchemy/Pydantic/Starlette) and splitting runtime/dev requirements |
+| react-router prod vulnerabilities | 0 production npm vulnerabilities | react-router-dom v6→v7 (bundle +9.4% JS, accepted) |
+| Frontend nginx proxied to Compose-only hostnames (broken in ECS) | One image works in Compose and ECS | Env-templated nginx upstreams (service names vs ALB DNS) |
+| HTTP-only listener; deletion protection off | Optional ACM HTTPS + redirect; protection on by default | `certificate_arn` + `*_deletion_protection` variables |
+
+## Security (OWASP)
+
+Full checklist: [docs/owasp-checklist.md](docs/owasp-checklist.md). Headlines:
+Secrets Manager-injected DB URL, OIDC deploys (no static AWS keys), private
+RDS/subnets, scan-on-push immutable ECR, pip-audit/bandit/Trivy gates.
+**Biggest open item (honest): there is no authentication yet** — the APIs are
+unauthenticated CRUD with user PII, so deploy only on trusted networks until
+auth lands. See [SECURITY.md](SECURITY.md).
+
+## Docs
+
+- Layout: services in `devflow/services/`, UI in `devflow/frontend/`, IaC in `devflow/terraform/`
+- [AUDIT.md](AUDIT.md) · [BENCHMARKS.md](BENCHMARKS.md) · [docs/deployment.md](docs/deployment.md) · [docs/owasp-checklist.md](docs/owasp-checklist.md)
+- [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)
+
+License: GNU GPL-3.0-or-later (see [LICENSE](LICENSE)).

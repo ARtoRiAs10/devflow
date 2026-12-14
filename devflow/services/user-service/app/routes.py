@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from .database import get_db
 from .models import User
-from .schemas import UserCreate, UserUpdate, UserResponse, UserList
+from .schemas import UserCreate, UserList, UserResponse, UserUpdate
 
 router = APIRouter()
 
@@ -24,7 +24,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)):
         return user
     except IntegrityError:
         db.rollback()
-        raise HTTPException(
+        raise HTTPException(  # noqa: B904 - intentional 409 translation
             status_code=status.HTTP_409_CONFLICT,
             detail="Email or username already exists",
         )
@@ -36,7 +36,7 @@ def list_users(
     limit: int = Query(20, ge=1, le=100, description="Max records to return"),
     db: Session = Depends(get_db),
 ):
-    q = db.query(User).filter(User.is_active == True)  # noqa: E712
+    q = db.query(User).filter(User.is_active.is_(True))  # noqa: E712
     total = q.count()
     users = q.order_by(User.created_at.desc()).offset(skip).limit(limit).all()
     return UserList(users=users, total=total, skip=skip, limit=limit)
@@ -67,5 +67,5 @@ def delete_user(user_id: int, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    user.is_active = False   # soft delete — data preserved, not returned in lists
+    user.is_active = False  # soft delete — data preserved, not returned in lists
     db.commit()
