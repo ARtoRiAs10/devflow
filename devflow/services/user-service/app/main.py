@@ -1,13 +1,15 @@
+"""User Service — Manages user accounts for the DevFlow platform."""
+
 import logging
-import os
+from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.orm import Session
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from .database import get_db, engine, settings
 from . import models
+from .database import engine, get_db, settings
 from .routes import router
 
 # ── Structured JSON logging (CloudWatch parses this automatically) ───────────
@@ -17,13 +19,29 @@ logging.basicConfig(
 )
 logger = logging.getLogger("user-service")
 
-# Create all tables on first startup (use Alembic for migrations in production)
-models.Base.metadata.create_all(bind=engine)
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    logger.info("User Service starting", extra={"env": settings.ENVIRONMENT})
+    if settings.CREATE_TABLES_ON_STARTUP:
+        # Table creation used to run at import time, which crashed the whole
+        # process (and test collection) whenever the DB was briefly
+        # unreachable. At startup we log and continue: /health returns 503
+        # until the DB is reachable, so the ALB/ECS health checks keep the
+        # task out of rotation instead of crash-looping on import.
+        try:
+            models.Base.metadata.create_all(bind=engine)
+        except Exception as exc:  # noqa: BLE001 - logged; health endpoint reports it
+            logger.error("create_all failed (DB unavailable?): %s", exc)
+    yield
+    logger.info("User Service shutting down — draining connections")
+
 
 app = FastAPI(
     title="User Service",
     description="Manages user accounts for the DevFlow platform.",
     version="1.0.0",
+    lifespan=lifespan,
     # Disable interactive docs in production to reduce attack surface
     docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
     redoc_url=None,
@@ -31,9 +49,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("ALLOWED_ORIGINS", "*").split(","),
+    allow_origins=settings.allowed_origins(),
+    allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type"],
 )
 
 app.include_router(router, prefix="/api/v1/users", tags=["users"])
@@ -41,10 +60,9 @@ app.include_router(router, prefix="/api/v1/users", tags=["users"])
 
 @app.get("/health", include_in_schema=False)
 def health_check(db: Session = Depends(get_db)):
-    """
-    Called by ECS task health check AND the ALB target group every 30 s.
-    If this returns non-200, ECS stops routing traffic to this task and
-    the circuit breaker may trigger a rollback.
+    """ECS task health check AND ALB target-group check (every 30 s).
+
+    Non-200 stops routing to this task and can trigger ECS rollback.
     """
     try:
         db.execute(text("SELECT 1"))
@@ -54,19 +72,9 @@ def health_check(db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database unavailable",
-        )
+        ) from exc
 
 
 @app.get("/", include_in_schema=False)
 def root():
     return {"service": "user-service", "version": "1.0.0", "env": settings.ENVIRONMENT}
-
-
-@app.on_event("startup")
-async def on_startup():
-    logger.info("User service starting", extra={"env": settings.ENVIRONMENT})
-
-
-@app.on_event("shutdown")
-async def on_shutdown():
-    logger.info("User service shutting down — draining connections")

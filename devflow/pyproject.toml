@@ -1,0 +1,24 @@
+# Monorepo tooling. Backend tests run per-service (see Makefile / CI):
+#   cd services/user-service && pytest tests/ --cov=app --cov-fail-under=85
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = ["**/__pycache__"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+ignore = [
+    "S101",  # asserts are the test oracle
+    "B008",  # FastAPI Depends() in defaults is the framework idiom, not a bug
+]
+
+[tool.ruff.lint.per-file-ignores]
+"*/tests/*.py" = ["S101"]
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["*/tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 85

@@ -2,63 +2,27 @@
 Integration tests for the User Service.
 Uses an in-memory SQLite database so no real Postgres is needed during CI.
 """
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app.main import app
-from app.database import get_db
-from app.models import Base
-
-# ── Test database setup ──────────────────────────────────────────────────────
-TEST_DB_URL = "sqlite://"   # pure in-memory
-
-test_engine = create_engine(
-    TEST_DB_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
-
-
-def override_get_db():
-    db = TestSession()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-app.dependency_overrides[get_db] = override_get_db
-
-
-@pytest.fixture(autouse=True)
-def reset_db():
-    """Create tables before each test; drop them after."""
-    Base.metadata.create_all(bind=test_engine)
-    yield
-    Base.metadata.drop_all(bind=test_engine)
-
-
-client = TestClient(app)
+"""Service tests (setup lives in conftest.py)."""
 
 
 # ── /health ──────────────────────────────────────────────────────────────────
-def test_health_returns_200():
+def test_health_returns_200(client):
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json()["status"] == "healthy"
 
 
 # ── POST /api/v1/users/ ──────────────────────────────────────────────────────
-def test_create_user_success():
-    r = client.post("/api/v1/users/", json={
-        "email": "alice@example.com",
-        "username": "alice",
-        "full_name": "Alice Wonderland",
-    })
+def test_create_user_success(client):
+    r = client.post(
+        "/api/v1/users/",
+        json={
+            "email": "alice@example.com",
+            "username": "alice",
+            "full_name": "Alice Wonderland",
+        },
+    )
     assert r.status_code == 201
     body = r.json()
     assert body["email"] == "alice@example.com"
@@ -68,20 +32,20 @@ def test_create_user_success():
     assert "created_at" in body
 
 
-def test_create_user_duplicate_email_returns_409():
+def test_create_user_duplicate_email_returns_409(client):
     payload = {"email": "bob@example.com", "username": "bob1"}
     client.post("/api/v1/users/", json=payload)
     r = client.post("/api/v1/users/", json={"email": "bob@example.com", "username": "bob2"})
     assert r.status_code == 409
 
 
-def test_create_user_invalid_username_returns_422():
+def test_create_user_invalid_username_returns_422(client):
     r = client.post("/api/v1/users/", json={"email": "x@x.com", "username": "ab"})  # too short
     assert r.status_code == 422
 
 
 # ── GET /api/v1/users/ ───────────────────────────────────────────────────────
-def test_list_users_pagination():
+def test_list_users_pagination(client):
     for i in range(5):
         client.post("/api/v1/users/", json={"email": f"u{i}@test.com", "username": f"user{i}"})
     r = client.get("/api/v1/users/?limit=3")
@@ -92,20 +56,20 @@ def test_list_users_pagination():
 
 
 # ── GET /api/v1/users/{id} ───────────────────────────────────────────────────
-def test_get_user_found():
+def test_get_user_found(client):
     created = client.post("/api/v1/users/", json={"email": "c@c.com", "username": "charlie"}).json()
     r = client.get(f"/api/v1/users/{created['id']}")
     assert r.status_code == 200
     assert r.json()["id"] == created["id"]
 
 
-def test_get_user_not_found_returns_404():
+def test_get_user_not_found_returns_404(client):
     r = client.get("/api/v1/users/99999")
     assert r.status_code == 404
 
 
 # ── PUT /api/v1/users/{id} ───────────────────────────────────────────────────
-def test_update_user_full_name():
+def test_update_user_full_name(client):
     uid = client.post("/api/v1/users/", json={"email": "d@d.com", "username": "dave"}).json()["id"]
     r = client.put(f"/api/v1/users/{uid}", json={"full_name": "Dave Updated"})
     assert r.status_code == 200
@@ -113,8 +77,10 @@ def test_update_user_full_name():
 
 
 # ── DELETE /api/v1/users/{id} ────────────────────────────────────────────────
-def test_delete_user_soft_deletes():
-    uid = client.post("/api/v1/users/", json={"email": "e@e.com", "username": "eve123"}).json()["id"]
+def test_delete_user_soft_deletes(client):
+    uid = client.post("/api/v1/users/", json={"email": "e@e.com", "username": "eve123"}).json()[
+        "id"
+    ]
     r = client.delete(f"/api/v1/users/{uid}")
     assert r.status_code == 204
     # User still retrievable directly but not in the active list
@@ -123,6 +89,6 @@ def test_delete_user_soft_deletes():
     assert all(u["id"] != uid for u in users)
 
 
-def test_delete_user_not_found_returns_404():
+def test_delete_user_not_found_returns_404(client):
     r = client.delete("/api/v1/users/99999")
     assert r.status_code == 404

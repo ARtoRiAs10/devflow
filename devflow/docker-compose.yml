@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   postgres:
     image: postgres:15-alpine
@@ -7,7 +5,8 @@ services:
     environment:
       POSTGRES_DB: devflow
       POSTGRES_USER: devflow
-      POSTGRES_PASSWORD: devflow_local
+      # Dev-only default; override via .env for anything shared.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devflow_local}
     ports:
       - "5432:5432"
     volumes:
@@ -26,9 +25,10 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql://devflow:devflow_local@postgres:5432/devflow
+      DATABASE_URL: postgresql+psycopg2://devflow:${POSTGRES_PASSWORD:-devflow_local}@postgres:5432/devflow
       ENVIRONMENT: development
       LOG_LEVEL: debug
+      ALLOWED_ORIGINS: http://localhost:3000
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,9 +44,10 @@ services:
     ports:
       - "8001:8001"
     environment:
-      DATABASE_URL: postgresql://devflow:devflow_local@postgres:5432/devflow
+      DATABASE_URL: postgresql+psycopg2://devflow:${POSTGRES_PASSWORD:-devflow_local}@postgres:5432/devflow
       ENVIRONMENT: development
       LOG_LEVEL: debug
+      ALLOWED_ORIGINS: http://localhost:3000
       PORT: 8001
     depends_on:
       postgres:
@@ -54,6 +55,20 @@ services:
     volumes:
       - ./services/product-service/app:/app/app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: devflow-frontend
+    ports:
+      - "3000:8080"
+    environment:
+      # Compose service names; in ECS these point at the ALB DNS instead.
+      USER_API_UPSTREAM: user-service:8000
+      PRODUCT_API_UPSTREAM: product-service:8001
+    depends_on:
+      - user-service
+      - product-service
 
 volumes:
   postgres_data:

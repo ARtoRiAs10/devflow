@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/devflow/services/user-service"
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: "pip"
+    directory: "/devflow/services/product-service"
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: "npm"
+    directory: "/devflow/frontend"
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule: { interval: weekly }
+  - package-ecosystem: "docker"
+    directory: "/devflow/services/user-service"
+    schedule: { interval: weekly }
+  - package-ecosystem: "docker"
+    directory: "/devflow/services/product-service"
+    schedule: { interval: weekly }
+  - package-ecosystem: "docker"
+    directory: "/devflow/frontend"
+    schedule: { interval: weekly }
+  - package-ecosystem: "terraform"
+    directory: "/devflow/terraform"
+    schedule: { interval: weekly }

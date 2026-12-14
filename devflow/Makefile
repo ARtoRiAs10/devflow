@@ -14,7 +14,7 @@ help:
 	@echo ""
 	@echo "  Testing"
 	@echo "    make test        Run full test suite (pytest, in-memory DB)"
-	@echo "    make lint        Flake8 + Black check"
+	@echo "    make lint        Ruff check + format"
 	@echo ""
 	@echo "  AWS Infrastructure (requires Terraform + AWS creds)"
 	@echo "    make tf-init     terraform init"
@@ -52,18 +52,21 @@ clean:
 test:
 	@echo "── Testing user-service ─────────────────────"
 	cd services/user-service && \
-		pip install -r requirements.txt -q && \
-		pytest tests/ -v --cov=app --cov-report=term-missing
+		pip install -r requirements-dev.txt -q && \
+		pytest tests/ -q --cov=app --cov-report=term-missing --cov-fail-under=85
 	@echo ""
 	@echo "── Testing product-service ──────────────────"
 	cd services/product-service && \
-		pip install -r requirements.txt -q && \
-		pytest tests/ -v --cov=app --cov-report=term-missing
+		pip install -r requirements-dev.txt -q && \
+		pytest tests/ -q --cov=app --cov-report=term-missing --cov-fail-under=85
+	@echo ""
+	@echo "── Testing frontend ─────────────────────────"
+	cd frontend && npm ci --no-audit --no-fund && npm test
 
 lint:
-	pip install flake8 black -q
-	flake8 services/ --max-line-length=88 --exclude=__pycache__,tests
-	black --check services/
+	pip install ruff -q
+	ruff check services/
+	ruff format --check services/
 
 # ── Terraform ─────────────────────────────────────────────────────────────────
 tf-init:

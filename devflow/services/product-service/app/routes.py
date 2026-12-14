@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
-from typing import Optional
+from sqlalchemy.orm import Session
 
 from .database import get_db
 from .models import Product
-from .schemas import ProductCreate, ProductUpdate, ProductResponse, ProductList
+from .schemas import ProductCreate, ProductList, ProductResponse, ProductUpdate
 
 router = APIRouter()
 
@@ -25,7 +25,7 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
         return product
     except IntegrityError:
         db.rollback()
-        raise HTTPException(
+        raise HTTPException(  # noqa: B904 - intentional 409 translation
             status_code=status.HTTP_409_CONFLICT,
             detail=f"SKU '{payload.sku}' already exists",
         )
@@ -35,11 +35,11 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
 def list_products(
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
-    category: Optional[str] = Query(None, description="Filter by category"),
-    in_stock: Optional[bool] = Query(None, description="Filter to only in-stock items"),
+    category: str | None = Query(None, description="Filter by category"),
+    in_stock: bool | None = Query(None, description="Filter to only in-stock items"),
     db: Session = Depends(get_db),
 ):
-    q = db.query(Product).filter(Product.is_active == True)  # noqa: E712
+    q = db.query(Product).filter(Product.is_active.is_(True))  # noqa: E712
     if category:
         q = q.filter(Product.category == category)
     if in_stock is True:
@@ -70,24 +70,35 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
 
 
 @router.patch("/{product_id}/stock", response_model=ProductResponse, summary="Adjust stock level")
-def adjust_stock(product_id: int, delta: int = Query(..., description="Positive to add, negative to remove"),
-                 db: Session = Depends(get_db)):
-    product = db.query(Product).filter(Product.id == product_id).first()
+def adjust_stock(
+    product_id: int,
+    delta: int = Query(..., description="Positive to add, negative to remove"),
+    db: Session = Depends(get_db),
+):
+    product = db.get(Product, product_id)
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
-    new_stock = product.stock + delta
-    if new_stock < 0:
+    # Atomic guard: a single UPDATE ... WHERE stock + delta >= 0. The old
+    # read-modify-write lost concurrent updates and could oversell stock.
+    result = db.execute(
+        update(Product)
+        .where(Product.id == product_id, Product.stock + delta >= 0)
+        .values(stock=Product.stock + delta)
+    )
+    if result.rowcount == 0:
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Insufficient stock. Current: {product.stock}, requested delta: {delta}",
         )
-    product.stock = new_stock
     db.commit()
     db.refresh(product)
     return product
 
 
-@router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Soft-delete a product")
+@router.delete(
+    "/{product_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Soft-delete a product"
+)
 def delete_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:

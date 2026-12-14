@@ -1,0 +1,47 @@
+server {
+    listen 8080;
+    server_tokens off;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Security headers (OWASP): clickjacking / sniffing / referrer hardening.
+    # NOTE: a strict CSP must allow this app's own assets only; add one when
+    # the API origin is fixed per-environment (see docs/owasp-checklist.md).
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # React Router — always serve index.html for client-side routes
+    location / {
+        try_files $uri /index.html;
+    }
+
+    # API upstreams are injected at container start from the environment:
+    #   Compose:  USER_API_UPSTREAM=user-service:8000 (service names)
+    #   ECS/ALB:  USER_API_UPSTREAM=<alb-dns>:80       (ALB path rules route)
+    location /api/v1/users {
+        proxy_pass         http://${USER_API_UPSTREAM};
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Real-IP $remote_addr;
+        proxy_read_timeout 30s;
+    }
+
+    location /api/v1/products {
+        proxy_pass         http://${PRODUCT_API_UPSTREAM};
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Real-IP $remote_addr;
+        proxy_read_timeout 30s;
+    }
+
+    location /health/user {
+        proxy_pass http://${USER_API_UPSTREAM}/health;
+        access_log off;
+    }
+    location /health/product {
+        proxy_pass http://${PRODUCT_API_UPSTREAM}/health;
+        access_log off;
+    }
+
+    gzip on;
+    gzip_types text/plain text/css application/json application/javascript;
+}

@@ -73,3 +73,22 @@ variable "common_tags" {
     Owner       = "platform-team"
   }
 }
+
+variable "rds_deletion_protection" {
+  description = "RDS deletion protection. Set false ONLY for throwaway demo environments you intend to destroy."
+  type        = bool
+  default     = true
+}
+
+variable "alb_deletion_protection" {
+  description = "ALB deletion protection. Set false ONLY for throwaway demo environments you intend to destroy."
+  type        = bool
+  default     = true
+}
+
+variable "certificate_arn" {
+  description = "ACM certificate ARN for the HTTPS listener. Empty = HTTP only (demo). Set from your ACM cert (DNS-validated, same region) for production."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
