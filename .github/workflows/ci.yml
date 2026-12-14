@@ -133,7 +133,7 @@ jobs:
       - name: Login to Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       # ECR repos are IMMUTABLE: push the commit SHA only (no :latest --
       # re-pushing an existing tag would be rejected on the second deploy).
       - name: Build and push images (sha-tagged)
