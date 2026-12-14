@@ -8,7 +8,7 @@ COPY . .
 RUN npm run build
 
 # ── Stage 2: serve with nginx (unprivileged, port 8080) ──────────────────────
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runner
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runner
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 ENV USER_API_UPSTREAM=user-service:8000 \
